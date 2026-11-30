@@ -1,0 +1,2 @@
+-- LotWise database schema
+-- This file will contain the database definition in a later part.
