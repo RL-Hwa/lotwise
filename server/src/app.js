@@ -8,6 +8,7 @@ require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 const express = require('express');
 const cors = require('cors');
 const pool = require('./config/db');
+const authRoutes = require('./routes/authRoutes');
 
 const app = express();
 
@@ -20,6 +21,9 @@ app.use(
 
 // Parse JSON request bodies (needed by later CRUD routes).
 app.use(express.json());
+
+// API routes
+app.use('/api/auth', authRoutes);
 
 // Health check: returns success only if the API and MySQL are both working.
 app.get('/api/health', async (req, res) => {
