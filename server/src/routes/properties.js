@@ -351,4 +351,264 @@ router.post('/', async (req, res) => {
   }
 });
 
+// ------------------------------------------------------------
+// PUT /api/properties/:id
+// Validated complete form update: the client must send all editable
+// fields, exactly like the POST payload. Actor identity comes from
+// req.user (verified JWT), never the body. Writes the property row
+// and its history row inside one MySQL transaction.
+// ------------------------------------------------------------
+router.put('/:id', async (req, res) => {
+  // --- validate :id ---
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) {
+    return res
+      .status(400)
+      .json({ message: 'Property ID must be a positive integer.' });
+  }
+
+  const body = req.body || {};
+
+  // --- required: block_id ---
+  const blockId = Number(body.block_id);
+  if (!Number.isInteger(blockId) || blockId <= 0) {
+    return res
+      .status(400)
+      .json({ message: 'block_id must be a positive integer.' });
+  }
+
+  // --- required: lot_number ---
+  const lotNumber = Number(body.lot_number);
+  if (!Number.isInteger(lotNumber) || lotNumber <= 0) {
+    return res
+      .status(400)
+      .json({ message: 'lot_number must be a positive integer.' });
+  }
+
+  // --- required: property_type ---
+  const propertyType =
+    typeof body.property_type === 'string' ? body.property_type.trim() : '';
+  if (!ALLOWED_TYPES.includes(propertyType)) {
+    return res.status(400).json({
+      message: `property_type must be one of: ${ALLOWED_TYPES.join(', ')}.`,
+    });
+  }
+
+  // --- required: lot_area_sqm ---
+  const lotAreaSqm = Number(body.lot_area_sqm);
+  if (!Number.isFinite(lotAreaSqm) || lotAreaSqm <= 0) {
+    return res
+      .status(400)
+      .json({ message: 'lot_area_sqm must be a positive number.' });
+  }
+
+  // --- required: price ---
+  const price = Number(body.price);
+  if (!Number.isFinite(price) || price < 0) {
+    return res
+      .status(400)
+      .json({ message: 'price must be a non-negative number.' });
+  }
+
+  // --- required: status ---
+  const status = typeof body.status === 'string' ? body.status.trim() : '';
+  if (!ALLOWED_STATUSES.includes(status)) {
+    return res.status(400).json({
+      message: `status must be one of: ${ALLOWED_STATUSES.join(', ')}.`,
+    });
+  }
+
+  // --- optional house fields, enforced per property_type ---
+  const provided = (v) => v !== null && v !== undefined && v !== '';
+  let floorAreaSqm = null;
+  let bedrooms = null;
+  let bathrooms = null;
+
+  if (propertyType === 'House & Lot') {
+    if (provided(body.floor_area_sqm)) {
+      const v = Number(body.floor_area_sqm);
+      if (!Number.isFinite(v) || v <= 0) {
+        return res.status(400).json({
+          message: 'floor_area_sqm must be a positive number when provided.',
+        });
+      }
+      floorAreaSqm = v;
+    }
+    if (provided(body.bedrooms)) {
+      const v = Number(body.bedrooms);
+      if (!Number.isInteger(v) || v < 0 || v > 255) {
+        return res.status(400).json({
+          message:
+            'bedrooms must be an integer between 0 and 255 when provided.',
+        });
+      }
+      bedrooms = v;
+    }
+    if (provided(body.bathrooms)) {
+      const v = Number(body.bathrooms);
+      if (!Number.isInteger(v) || v < 0 || v > 255) {
+        return res.status(400).json({
+          message:
+            'bathrooms must be an integer between 0 and 255 when provided.',
+        });
+      }
+      bathrooms = v;
+    }
+  } else {
+    if (
+      provided(body.floor_area_sqm) ||
+      provided(body.bedrooms) ||
+      provided(body.bathrooms)
+    ) {
+      return res.status(400).json({
+        message:
+          'Vacant Lot properties cannot have floor_area_sqm, bedrooms, or bathrooms.',
+      });
+    }
+  }
+
+  // --- optional text fields ---
+  const ownerName =
+    provided(body.owner_name) && typeof body.owner_name === 'string'
+      ? body.owner_name.trim() || null
+      : null;
+  const description =
+    provided(body.description) && typeof body.description === 'string'
+      ? body.description.trim() || null
+      : null;
+
+  let connection;
+  try {
+    connection = await pool.getConnection();
+
+    // Fetch the existing property: needed for 404 and for detecting status changes.
+    const [existingRows] = await connection.query(
+      `SELECT id, property_code, status, block_id, lot_number
+         FROM properties
+        WHERE id = ?
+        LIMIT 1`,
+      [id]
+    );
+    if (existingRows.length === 0) {
+      return res.status(404).json({ message: 'Property not found.' });
+    }
+    const existing = existingRows[0];
+
+    // Look up the (possibly new) block to regenerate property_code.
+    const [blockRows] = await connection.query(
+      'SELECT id, block_name FROM blocks WHERE id = ? LIMIT 1',
+      [blockId]
+    );
+    if (blockRows.length === 0) {
+      return res
+        .status(400)
+        .json({ message: 'Invalid block_id. Block does not exist.' });
+    }
+
+    const blockName = blockRows[0].block_name;
+    const blockPrefix = blockName
+      .replace(/^Block\s+/i, '')
+      .trim()
+      .toUpperCase();
+    if (!blockPrefix) {
+      console.error(
+        `Block id ${blockId} has unexpected name "${blockName}" for code generation.`
+      );
+      return res
+        .status(500)
+        .json({ message: 'Block name is not in an expected format.' });
+    }
+    const newPropertyCode = `${blockPrefix}-${String(lotNumber).padStart(2, '0')}`;
+
+    // Decide the action and the old/new status for the audit row.
+    const statusChanged = existing.status !== status;
+    const action = statusChanged ? 'status_changed' : 'updated';
+    const oldStatus = statusChanged ? existing.status : null;
+    const newStatus = statusChanged ? status : null;
+
+    let summary;
+    if (statusChanged) {
+      summary = `Status changed from ${existing.status} to ${status} for property ${newPropertyCode}.`;
+    } else {
+      summary = `Updated property ${newPropertyCode}.`;
+    }
+    if (existing.property_code !== newPropertyCode) {
+      summary += ` Property code changed from ${existing.property_code} to ${newPropertyCode}.`;
+    }
+
+    await connection.beginTransaction();
+    try {
+      // updated_at is set explicitly; the table also has ON UPDATE CURRENT_TIMESTAMP.
+      // We do not inspect affectedRows: MySQL returns 0 for "matched but identical",
+      // which is a valid no-op update and should still be audited.
+      await connection.query(
+        `UPDATE properties
+            SET block_id = ?, lot_number = ?, property_code = ?,
+                property_type = ?, lot_area_sqm = ?, floor_area_sqm = ?,
+                bedrooms = ?, bathrooms = ?, price = ?, status = ?,
+                owner_name = ?, description = ?,
+                updated_by = ?, updated_at = CURRENT_TIMESTAMP
+          WHERE id = ?`,
+        [
+          blockId, lotNumber, newPropertyCode,
+          propertyType, lotAreaSqm, floorAreaSqm,
+          bedrooms, bathrooms, price, status,
+          ownerName, description,
+          req.user.id, id,
+        ]
+      );
+
+      await connection.query(
+        `INSERT INTO property_history
+           (property_id, property_code, actor_user_id,
+            actor_name_snapshot, actor_email_snapshot,
+            action, summary, old_status, new_status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          id, newPropertyCode, req.user.id,
+          req.user.full_name, req.user.email,
+          action, summary, oldStatus, newStatus,
+        ]
+      );
+
+      await connection.commit();
+
+      // Return the updated row joined to block_name, same shape as GET /:id.
+      const [rows] = await connection.query(
+        `SELECT p.id, p.block_id, b.block_name, p.lot_number, p.property_code,
+                p.property_type, p.lot_area_sqm, p.floor_area_sqm,
+                p.bedrooms, p.bathrooms, p.price, p.status,
+                p.owner_name, p.description,
+                p.created_by, p.updated_by, p.created_at, p.updated_at
+           FROM properties p
+           JOIN blocks b ON b.id = p.block_id
+          WHERE p.id = ?
+          LIMIT 1`,
+        [id]
+      );
+
+      return res.status(200).json({
+        message: 'Property updated.',
+        property: rows[0],
+      });
+    } catch (txError) {
+      await connection.rollback();
+      if (txError && txError.code === 'ER_DUP_ENTRY') {
+        return res.status(409).json({
+          message:
+            'A property with that property code or lot number already exists in this block.',
+        });
+      }
+      throw txError;
+    }
+  } catch (error) {
+    console.error('Failed to update property:', error.message);
+    return res
+      .status(500)
+      .json({ message: 'Failed to update property. Please try again later.' });
+  } finally {
+    if (connection) connection.release();
+  }
+});
+
 module.exports = router;
