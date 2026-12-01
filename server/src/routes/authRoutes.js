@@ -6,6 +6,7 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const pool = require('../config/db');
+const { authenticateToken } = require('../middleware/authMiddleware');
 
 const router = express.Router();
 
@@ -155,6 +156,17 @@ router.post('/login', async (req, res) => {
       .status(500)
       .json({ message: 'Login failed. Please try again later.' });
   }
+});
+
+module.exports = router;
+
+// ------------------------------------------------------------
+// GET /api/auth/me
+// Protected at the route level with the JWT middleware.
+// Returns the currently authenticated administrator (no password_hash).
+// ------------------------------------------------------------
+router.get('/me', authenticateToken, (req, res) => {
+  return res.status(200).json({ user: req.user });
 });
 
 module.exports = router;

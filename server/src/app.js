@@ -1,6 +1,7 @@
-// LotWise Express API entry point.
-// Loads environment variables, configures Express and CORS,
-// exposes a database-backed health check, and starts the server.
+
+ // LotWise Express API entry point.
+ // Loads environment variables, configures Express and CORS,
+ // exposes a database-backed health check, and starts the server.
 
 const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
@@ -9,6 +10,7 @@ const express = require('express');
 const cors = require('cors');
 const pool = require('./config/db');
 const authRoutes = require('./routes/authRoutes');
+const { authenticateToken } = require('./middleware/authMiddleware');
 
 const app = express();
 
@@ -22,10 +24,7 @@ app.use(
 // Parse JSON request bodies (needed by later CRUD routes).
 app.use(express.json());
 
-// API routes
-app.use('/api/auth', authRoutes);
-
-// Health check: returns success only if the API and MySQL are both working.
+// Public health check
 app.get('/api/health', async (req, res) => {
   try {
     await pool.query('SELECT 1');
@@ -42,6 +41,22 @@ app.get('/api/health', async (req, res) => {
     });
   }
 });
+
+// Auth router: /signup and /login are public inside the router,
+// /me is protected at the route level with authenticateToken.
+app.use('/api/auth', authRoutes);
+
+// ------------------------------------------------------------------
+// Future protected routers go below, ALWAYS with authenticateToken
+// BEFORE the router. Example (added in later parts):
+//
+//   app.use('/api/blocks',      authenticateToken, blocksRoutes);
+//   app.use('/api/properties',  authenticateToken, propertiesRoutes);
+//   app.use('/api/history',     authenticateToken, historyRoutes);
+//   app.use('/api/dashboard',   authenticateToken, dashboardRoutes);
+//
+// Keeping this order guarantees no admin route is mounted without auth.
+// ------------------------------------------------------------------
 
 const PORT = process.env.PORT || 5000;
 
