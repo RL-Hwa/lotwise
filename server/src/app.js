@@ -10,6 +10,7 @@ const express = require('express');
 const cors = require('cors');
 const pool = require('./config/db');
 const authRoutes = require('./routes/authRoutes');
+const blocksRoutes = require('./routes/blocks');  
 const { authenticateToken } = require('./middleware/authMiddleware');
 
 const app = express();
@@ -47,10 +48,12 @@ app.get('/api/health', async (req, res) => {
 app.use('/api/auth', authRoutes);
 
 // ------------------------------------------------------------------
-// Future protected routers go below, ALWAYS with authenticateToken
-// BEFORE the router. Example (added in later parts):
-//
-//   app.use('/api/blocks',      authenticateToken, blocksRoutes);
+// Protected admin routers. Every mount below MUST include
+// authenticateToken BEFORE the router. Add new routers in this block.
+// ------------------------------------------------------------------
+app.use('/api/blocks', authenticateToken, blocksRoutes);   // <-- add
+
+// Future protected routers (added in later parts) go below, same pattern:
 //   app.use('/api/properties',  authenticateToken, propertiesRoutes);
 //   app.use('/api/history',     authenticateToken, historyRoutes);
 //   app.use('/api/dashboard',   authenticateToken, dashboardRoutes);
