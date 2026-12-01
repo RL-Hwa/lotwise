@@ -11,6 +11,7 @@ const cors = require('cors');
 const pool = require('./config/db');
 const authRoutes = require('./routes/authRoutes');
 const blocksRoutes = require('./routes/blocks');  
+const propertiesRoutes = require('./routes/properties');  
 const { authenticateToken } = require('./middleware/authMiddleware');
 
 const app = express();
@@ -51,7 +52,8 @@ app.use('/api/auth', authRoutes);
 // Protected admin routers. Every mount below MUST include
 // authenticateToken BEFORE the router. Add new routers in this block.
 // ------------------------------------------------------------------
-app.use('/api/blocks', authenticateToken, blocksRoutes);   // <-- add
+app.use('/api/blocks', authenticateToken, blocksRoutes);
+app.use('/api/properties', authenticateToken, propertiesRoutes);
 
 // Future protected routers (added in later parts) go below, same pattern:
 //   app.use('/api/properties',  authenticateToken, propertiesRoutes);
