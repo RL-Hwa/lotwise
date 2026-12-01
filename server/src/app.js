@@ -1,14 +1,45 @@
-// LotWise Express API entry point (placeholder).
-// Database connection and routes will be added in later parts.
+// LotWise Express API entry point.
+// Loads environment variables, configures Express and CORS,
+// exposes a database-backed health check, and starts the server.
+
+const path = require('path');
+require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 
 const express = require('express');
+const cors = require('cors');
+const pool = require('./config/db');
 
 const app = express();
-const PORT = process.env.PORT || 5000;
 
-app.get('/api/health', (req, res) => {
-  res.json({ status: 'ok', message: 'LotWise API placeholder is running.' });
+// Allow the Vite dev server to call this API from the browser.
+app.use(
+  cors({
+    origin: 'http://localhost:5173',
+  })
+);
+
+// Parse JSON request bodies (needed by later CRUD routes).
+app.use(express.json());
+
+// Health check: returns success only if the API and MySQL are both working.
+app.get('/api/health', async (req, res) => {
+  try {
+    await pool.query('SELECT 1');
+    return res.status(200).json({
+      status: 'ok',
+      message: 'LotWise API and MySQL connection are healthy.',
+    });
+  } catch (error) {
+    // Log the real error in the server terminal, but never send it to the client.
+    console.error('Health check failed:', error.message);
+    return res.status(503).json({
+      status: 'error',
+      message: 'Health check failed. Please try again later.',
+    });
+  }
 });
+
+const PORT = process.env.PORT || 5000;
 
 app.listen(PORT, () => {
   console.log(`LotWise API listening on http://localhost:${PORT}`);
