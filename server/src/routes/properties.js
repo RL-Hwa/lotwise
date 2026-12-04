@@ -611,4 +611,82 @@ router.put('/:id', async (req, res) => {
   }
 });
 
+// ------------------------------------------------------------
+// DELETE /api/properties/:id
+// Writes a "deleted" history row FIRST (with property_code and actor
+// snapshots), then deletes the property. The schema's
+// ON DELETE SET NULL on property_history.property_id then rewrites
+// that row's property_id to NULL automatically; the snapshots keep
+// the audit trail readable after the property is gone.
+// ------------------------------------------------------------
+router.delete('/:id', async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) {
+    return res
+      .status(400)
+      .json({ message: 'Property ID must be a positive integer.' });
+  }
+
+  let connection;
+  try {
+    connection = await pool.getConnection();
+
+    // Load the row so we have a 404 path and snapshot values.
+    const [existingRows] = await connection.query(
+      `SELECT id, property_code, status, block_id, lot_number
+         FROM properties
+        WHERE id = ?
+        LIMIT 1`,
+      [id]
+    );
+    if (existingRows.length === 0) {
+      return res.status(404).json({ message: 'Property not found.' });
+    }
+    const existing = existingRows[0];
+
+    const summary =
+      `Deleted property ${existing.property_code} (status was ${existing.status}).`;
+
+    await connection.beginTransaction();
+    try {
+      // 1. Write the history row while the property still exists so the FK is valid.
+      await connection.query(
+        `INSERT INTO property_history
+           (property_id, property_code, actor_user_id,
+            actor_name_snapshot, actor_email_snapshot,
+            action, summary, old_status, new_status)
+         VALUES (?, ?, ?, ?, ?, 'deleted', ?, ?, NULL)`,
+        [
+          existing.id, existing.property_code, req.user.id,
+          req.user.full_name, req.user.email,
+          summary, existing.status,
+        ]
+      );
+
+      // 2. Delete the property. ON DELETE SET NULL nulls the FK on the row above.
+      await connection.query('DELETE FROM properties WHERE id = ?', [id]);
+
+      await connection.commit();
+
+      return res.status(200).json({
+        message: 'Property deleted.',
+        deleted: {
+          id: existing.id,
+          property_code: existing.property_code,
+        },
+      });
+    } catch (txError) {
+      await connection.rollback();
+      throw txError;
+    }
+  } catch (error) {
+    console.error('Failed to delete property:', error.message);
+    return res
+      .status(500)
+      .json({ message: 'Failed to delete property. Please try again later.' });
+  } finally {
+    if (connection) connection.release();
+  }
+});
+
 module.exports = router;
