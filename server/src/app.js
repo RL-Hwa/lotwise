@@ -13,6 +13,7 @@ const authRoutes = require('./routes/authRoutes');
 const blocksRoutes = require('./routes/blocks');  
 const propertiesRoutes = require('./routes/properties'); 
 const historyRoutes = require('./routes/history');  
+const dashboardRoutes = require('./routes/dashboard');
 const { authenticateToken } = require('./middleware/authMiddleware');
 
 const app = express();
@@ -56,6 +57,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api/blocks', authenticateToken, blocksRoutes);
 app.use('/api/properties', authenticateToken, propertiesRoutes);
 app.use('/api/history', authenticateToken, historyRoutes);
+app.use('/api/dashboard', authenticateToken, dashboardRoutes);
 
 // Future protected routers (added in later parts) go below, same pattern:
 //   app.use('/api/properties',  authenticateToken, propertiesRoutes);
