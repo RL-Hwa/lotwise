@@ -5,6 +5,7 @@
 
 const express = require('express');
 const pool = require('../config/db');
+const { escapeText, csvCell, formatDateTime } = require('../utils/csv');
 
 const router = express.Router();
 
@@ -93,6 +94,96 @@ router.get('/', async (req, res) => {
     return res
       .status(500)
       .json({ message: 'Failed to load properties. Please try again later.' });
+  }
+});
+
+// ------------------------------------------------------------
+// GET /api/properties/export/csv
+// Streams a freshly generated CSV of the CURRENT properties table.
+// - Joins blocks so each row has the block name.
+// - Joins users TWICE (aliases u1, u2) for creator and last-editor names.
+// - No deleted rows: only what is in `properties` right now.
+// - No file is written to disk; the response body is the generated CSV.
+//
+// Route order: this MUST be declared BEFORE router.get('/:id', ...) so
+// /export/csv cannot be captured by the parameterised route.
+// ------------------------------------------------------------
+router.get('/export/csv', async (req, res) => {
+  try {
+    const [rows] = await pool.query(
+      `SELECT
+         p.property_code,
+         b.block_name,
+         p.lot_number,
+         p.property_type,
+         p.lot_area_sqm,
+         p.floor_area_sqm,
+         p.bedrooms,
+         p.bathrooms,
+         p.price,
+         p.status,
+         p.owner_name,
+         p.description,
+         u1.full_name AS created_by_name,
+         u2.full_name AS updated_by_name,
+         p.created_at,
+         p.updated_at
+       FROM properties p
+       JOIN blocks b ON b.id = p.block_id
+       LEFT JOIN users u1 ON u1.id = p.created_by
+       LEFT JOIN users u2 ON u2.id = p.updated_by
+       ORDER BY b.display_order ASC, p.lot_number ASC`
+    );
+
+    const header = [
+      'property_code', 'block', 'lot_number', 'property_type',
+      'lot_area_sqm', 'floor_area_sqm', 'bedrooms', 'bathrooms',
+      'price', 'status', 'owner_name', 'description',
+      'created_by_name', 'updated_by_name', 'created_at', 'updated_at',
+    ].join(',');
+
+    const lines = rows.map((r) =>
+      [
+        escapeText(r.property_code),
+        escapeText(r.block_name),
+        csvCell(r.lot_number),
+        escapeText(r.property_type),
+        csvCell(r.lot_area_sqm),
+        csvCell(r.floor_area_sqm),
+        csvCell(r.bedrooms),
+        csvCell(r.bathrooms),
+        csvCell(r.price),
+        escapeText(r.status),
+        escapeText(r.owner_name),
+        escapeText(r.description),
+        escapeText(r.created_by_name),
+        escapeText(r.updated_by_name),
+        csvCell(formatDateTime(r.created_at)),
+        csvCell(formatDateTime(r.updated_at)),
+      ].join(',')
+    );
+
+    // RFC 4180 says CRLF between rows; Excel, Sheets, and LibreOffice all
+    // accept it.
+    const csvBody = [header, ...lines].join('\r\n') + '\r\n';
+
+    // UTF-8 BOM: 3 invisible bytes (EF BB BF) at the very start. It tells
+    // Excel that the file is UTF-8, which preserves the "₱" symbol and any
+    // "ñ" in names. A text editor shows it as a tiny "BOM" marker or as
+    // nothing; it does not affect the parsed values.
+    const BOM = '\uFEFF';
+
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader(
+      'Content-Disposition',
+      'attachment; filename="subdivision_property_records.csv"'
+    );
+    return res.status(200).send(BOM + csvBody);
+  } catch (error) {
+    console.error('Failed to export CSV:', error.message);
+    return res
+      .status(500)
+      .json({ message: 'Failed to export CSV. Please try again later.' });
   }
 });
 
