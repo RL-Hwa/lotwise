@@ -1,10 +1,252 @@
+import { useEffect, useState } from 'react';
+import { Search, X } from 'lucide-react';
+import api from '../services/api';
+import StatusBadge from '../components/StatusBadge';
+import LoadingState from '../components/LoadingState';
+import ErrorState from '../components/ErrorState';
+import EmptyState from '../components/EmptyState';
+
+const PROPERTY_TYPES = ['Vacant Lot', 'House & Lot'];
+const STATUSES = ['Available', 'Reserved', 'Sold'];
+
+const pesoFormatter = new Intl.NumberFormat('en-PH', {
+  style: 'currency',
+  currency: 'PHP',
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
+function formatPrice(value) {
+  if (value === null || value === undefined || value === '') return '—';
+  const num = typeof value === 'number' ? value : Number(value);
+  if (Number.isNaN(num)) return String(value);
+  return pesoFormatter.format(num);
+}
+
+function formatArea(value) {
+  if (value === null || value === undefined || value === '') return '—';
+  const num = typeof value === 'number' ? value : Number(value);
+  if (Number.isNaN(num)) return String(value);
+  return `${num.toFixed(2)} sqm`;
+}
+
 export default function Properties() {
+  const [properties, setProperties] = useState([]);
+  const [blocks, setBlocks] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [reloadKey, setReloadKey] = useState(0);
+
+  // Filter state (all controlled inputs)
+  const [search, setSearch] = useState('');
+  const [blockName, setBlockName] = useState('');
+  const [type, setType] = useState('');
+  const [status, setStatus] = useState('');
+
+  // Load blocks once for the dropdown. If it fails, the dropdown stays empty
+  // but the other filters still work.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await api.get('/blocks');
+        if (!cancelled) setBlocks(res.data.blocks || []);
+      } catch {
+        if (!cancelled) setBlocks([]);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Reload properties whenever a filter changes. The 300 ms timeout
+  // debounces the search input so we do not fire one request per keystroke.
+  useEffect(() => {
+    let cancelled = false;
+    const timeoutId = setTimeout(async () => {
+      setLoading(true);
+      setError('');
+      try {
+        const params = {};
+        if (search.trim()) params.search = search.trim();
+        if (blockName) params.block = blockName;
+        if (type) params.type = type;
+        if (status) params.status = status;
+
+        const res = await api.get('/properties', { params });
+        if (!cancelled) setProperties(res.data.properties || []);
+      } catch (err) {
+        if (!cancelled) {
+          setError(
+            err.response?.data?.message || 'Failed to load properties.'
+          );
+          setProperties([]);
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }, 300);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timeoutId);
+    };
+  }, [search, blockName, type, status, reloadKey]);
+
+  const hasFilters = Boolean(search || blockName || type || status);
+
+  function handleClear() {
+    setSearch('');
+    setBlockName('');
+    setType('');
+    setStatus('');
+  }
+
   return (
-    <section>
-      <h1 className="text-2xl font-semibold text-slate-900">Property Records</h1>
-      <p className="mt-2 text-slate-600">
-        This module will be implemented in the next step.
-      </p>
+    <section className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="text-2xl font-semibold text-slate-900">
+          Property Records
+        </h1>
+        {hasFilters && (
+          <button
+            type="button"
+            onClick={handleClear}
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md text-sm bg-slate-100 hover:bg-slate-200 text-slate-700"
+          >
+            <X size={14} />
+            Clear Filters
+          </button>
+        )}
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="relative">
+          <Search
+            className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+            size={16}
+          />
+          <input
+            type="text"
+            placeholder="Search code, lot number, or owner"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-md text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+          />
+        </div>
+
+        <select
+          value={blockName}
+          onChange={(e) => setBlockName(e.target.value)}
+          className="w-full px-3 py-2 border border-slate-300 rounded-md text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+        >
+          <option value="">All Blocks</option>
+          {blocks.map((b) => (
+            <option key={b.id} value={b.block_name}>
+              {b.block_name}
+            </option>
+          ))}
+        </select>
+
+        <select
+          value={type}
+          onChange={(e) => setType(e.target.value)}
+          className="w-full px-3 py-2 border border-slate-300 rounded-md text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+        >
+          <option value="">All Types</option>
+          {PROPERTY_TYPES.map((t) => (
+            <option key={t} value={t}>
+              {t}
+            </option>
+          ))}
+        </select>
+
+        <select
+          value={status}
+          onChange={(e) => setStatus(e.target.value)}
+          className="w-full px-3 py-2 border border-slate-300 rounded-md text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+        >
+          <option value="">All Statuses</option>
+          {STATUSES.map((s) => (
+            <option key={s} value={s}>
+              {s}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {loading ? (
+        <LoadingState message="Loading properties…" />
+      ) : error ? (
+        <ErrorState
+          message={error}
+          onRetry={() => setReloadKey((k) => k + 1)}
+        />
+      ) : properties.length === 0 ? (
+        <EmptyState
+          title="No properties match your filters"
+          description={
+            hasFilters
+              ? 'Try adjusting your search or filters.'
+              : 'No properties have been added yet.'
+          }
+          action={
+            hasFilters ? (
+              <button
+                type="button"
+                onClick={handleClear}
+                className="px-4 py-2 text-sm font-medium rounded-md bg-slate-900 text-white hover:bg-slate-800"
+              >
+                Clear filters
+              </button>
+            ) : null
+          }
+        />
+      ) : (
+        <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="min-w-full text-sm">
+              <thead className="bg-slate-50 text-slate-600">
+                <tr>
+                  <th className="text-left px-4 py-3 font-medium">Property Code</th>
+                  <th className="text-left px-4 py-3 font-medium">Block</th>
+                  <th className="text-left px-4 py-3 font-medium">Type</th>
+                  <th className="text-right px-4 py-3 font-medium">Lot Area</th>
+                  <th className="text-right px-4 py-3 font-medium">Price</th>
+                  <th className="text-left px-4 py-3 font-medium">Owner</th>
+                  <th className="text-left px-4 py-3 font-medium">Status</th>
+                  <th className="text-left px-4 py-3 font-medium">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {properties.map((p) => (
+                  <tr key={p.id} className="hover:bg-slate-50">
+                    <td className="px-4 py-3 font-medium text-slate-900">
+                      {p.property_code}
+                    </td>
+                    <td className="px-4 py-3 text-slate-700">{p.block_name}</td>
+                    <td className="px-4 py-3 text-slate-700">{p.property_type}</td>
+                    <td className="px-4 py-3 text-slate-700 text-right">
+                      {formatArea(p.lot_area_sqm)}
+                    </td>
+                    <td className="px-4 py-3 text-slate-700 text-right">
+                      {formatPrice(p.price)}
+                    </td>
+                    <td className="px-4 py-3 text-slate-700">
+                      {p.owner_name || '—'}
+                    </td>
+                    <td className="px-4 py-3">
+                      <StatusBadge status={p.status} />
+                    </td>
+                    <td className="px-4 py-3 text-slate-400">—</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
     </section>
   );
 }
