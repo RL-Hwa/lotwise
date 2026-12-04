@@ -1,11 +1,19 @@
-function App() {
+import { Routes, Route } from 'react-router-dom';
+import AppLayout from './layouts/AppLayout';
+import Dashboard from './pages/Dashboard';
+import LotMap from './pages/LotMap';
+import Properties from './pages/Properties';
+import History from './pages/History';
+
+export default function App() {
   return (
-    <div style={{ padding: "2rem", fontFamily: "Arial, sans-serif" }}>
-      <h1>LotWise</h1>
-      <p>Subdivision Lot &amp; Property Management System</p>
-      <p>Project scaffold is ready. Features will be built in later parts.</p>
-    </div>
+    <Routes>
+      <Route element={<AppLayout />}>
+        <Route path="/" element={<Dashboard />} />
+        <Route path="/map" element={<LotMap />} />
+        <Route path="/properties" element={<Properties />} />
+        <Route path="/history" element={<History />} />
+      </Route>
+    </Routes>
   );
 }
-
-export default App;
