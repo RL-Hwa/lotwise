@@ -53,17 +53,19 @@ export default function PropertyFormModal({
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
   const [serverError, setServerError] = useState('');
+  const [editingId, setEditingId] = useState(null);
 
   // Reset every time the modal opens. We deliberately depend only on `open`
   // so ongoing edits are not clobbered if the parent re-renders.
   useEffect(() => {
     if (!open) return;
     setForm(toFormValues(initialValues));
+    setEditingId(initialValues?.id ?? null);
     setFormError('');
     setServerError('');
     setSubmitting(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+  }, [open, initialValues?.id]);
 
   // Escape closes the modal (unless a save is in flight).
   useEffect(() => {
@@ -192,7 +194,16 @@ export default function PropertyFormModal({
           payload.bathrooms = Number(form.bathrooms);
       }
 
-      const res = await api.post('/properties', payload);
+      let res;
+      if (mode === 'edit') {
+        if (!editingId) {
+          setServerError('No property is selected for editing.');
+          return;
+        }
+        res = await api.put(`/properties/${editingId}`, payload);
+      } else {
+        res = await api.post('/properties', payload);
+      }
       onSuccess?.(res.data.property);
     } catch (err) {
       setServerError(
@@ -217,7 +228,11 @@ export default function PropertyFormModal({
             id="property-form-title"
             className="text-lg font-semibold text-slate-900"
           >
-            {mode === 'edit' ? 'Edit Property' : 'Add Property'}
+            {mode === 'edit'
+              ? `Edit Property${
+                  initialValues?.property_code ? ` ${initialValues.property_code}` : ''
+                }`
+              : 'Add Property'}
           </h2>
           <button
             type="button"

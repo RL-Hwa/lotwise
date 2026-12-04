@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Search, X, Plus, CheckCircle } from 'lucide-react';
+import { Search, X, Plus, CheckCircle, Eye, Pencil } from 'lucide-react';
 import api from '../services/api';
 import StatusBadge from '../components/StatusBadge';
 import LoadingState from '../components/LoadingState';
 import ErrorState from '../components/ErrorState';
 import EmptyState from '../components/EmptyState';
 import PropertyFormModal from '../components/PropertyFormModal';
+import PropertyDetailsModal from '../components/PropertyDetailsModal';
 
 const PROPERTY_TYPES = ['Vacant Lot', 'House & Lot'];
 const STATUSES = ['Available', 'Reserved', 'Sold'];
@@ -38,17 +39,19 @@ export default function Properties() {
   const [error, setError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
 
-  // Filter state (controlled)
+  // Filters
   const [search, setSearch] = useState('');
   const [blockName, setBlockName] = useState('');
   const [type, setType] = useState('');
   const [status, setStatus] = useState('');
 
-  // Modal + feedback state (NEW in Part 20)
-  const [modalOpen, setModalOpen] = useState(false);
+  // Modals + feedback
+  const [createModalOpen, setCreateModalOpen] = useState(false);
+  const [editingProperty, setEditingProperty] = useState(null);
+  const [detailPropertyId, setDetailPropertyId] = useState(null);
   const [successMessage, setSuccessMessage] = useState('');
 
-  // Load blocks once for the dropdown.
+  // Load blocks once.
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -97,7 +100,7 @@ export default function Properties() {
     };
   }, [search, blockName, type, status, reloadKey]);
 
-  // Auto-clear the success banner after 4 seconds.
+  // Auto-clear the success banner.
   useEffect(() => {
     if (!successMessage) return;
     const t = setTimeout(() => setSuccessMessage(''), 4000);
@@ -113,17 +116,27 @@ export default function Properties() {
     setStatus('');
   }
 
-  function openAddModal() {
+  function openCreateModal() {
     setSuccessMessage('');
-    setModalOpen(true);
+    setCreateModalOpen(true);
   }
 
   function handleCreateSuccess(property) {
-    setModalOpen(false);
+    setCreateModalOpen(false);
     setSuccessMessage(
       property?.property_code
         ? `Property ${property.property_code} added.`
         : 'Property added.'
+    );
+    setReloadKey((k) => k + 1);
+  }
+
+  function handleEditSuccess(property) {
+    setEditingProperty(null);
+    setSuccessMessage(
+      property?.property_code
+        ? `Property ${property.property_code} updated.`
+        : 'Property updated.'
     );
     setReloadKey((k) => k + 1);
   }
@@ -147,7 +160,7 @@ export default function Properties() {
           )}
           <button
             type="button"
-            onClick={openAddModal}
+            onClick={openCreateModal}
             className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md text-sm font-medium bg-emerald-600 text-white hover:bg-emerald-700"
           >
             <Plus size={16} />
@@ -258,7 +271,7 @@ export default function Properties() {
                   <th className="text-right px-4 py-3 font-medium">Price</th>
                   <th className="text-left px-4 py-3 font-medium">Owner</th>
                   <th className="text-left px-4 py-3 font-medium">Status</th>
-                  <th className="text-left px-4 py-3 font-medium">Actions</th>
+                  <th className="text-right px-4 py-3 font-medium">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -281,7 +294,28 @@ export default function Properties() {
                     <td className="px-4 py-3">
                       <StatusBadge status={p.status} />
                     </td>
-                    <td className="px-4 py-3 text-slate-400">—</td>
+                    <td className="px-4 py-3">
+                      <div className="flex items-center justify-end gap-1">
+                        <button
+                          type="button"
+                          onClick={() => setDetailPropertyId(p.id)}
+                          className="p-1.5 rounded-md hover:bg-slate-100 text-slate-600"
+                          title="View details"
+                          aria-label={`View ${p.property_code}`}
+                        >
+                          <Eye size={16} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditingProperty(p)}
+                          className="p-1.5 rounded-md hover:bg-slate-100 text-slate-600"
+                          title="Edit property"
+                          aria-label={`Edit ${p.property_code}`}
+                        >
+                          <Pencil size={16} />
+                        </button>
+                      </div>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -291,11 +325,25 @@ export default function Properties() {
       )}
 
       <PropertyFormModal
-        open={modalOpen}
-        mode="create"
+        open={createModalOpen || Boolean(editingProperty)}
+        mode={editingProperty ? 'edit' : 'create'}
+        initialValues={editingProperty || undefined}
         blocks={blocks}
-        onClose={() => setModalOpen(false)}
-        onSuccess={handleCreateSuccess}
+        onClose={() => {
+          setCreateModalOpen(false);
+          setEditingProperty(null);
+        }}
+        onSuccess={editingProperty ? handleEditSuccess : handleCreateSuccess}
+      />
+
+      <PropertyDetailsModal
+        open={detailPropertyId !== null}
+        propertyId={detailPropertyId}
+        onClose={() => setDetailPropertyId(null)}
+        onEdit={(property) => {
+          setDetailPropertyId(null);
+          setEditingProperty(property);
+        }}
       />
     </section>
   );
