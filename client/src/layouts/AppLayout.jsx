@@ -1,4 +1,4 @@
-import { NavLink, Outlet } from 'react-router-dom';
+import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard,
   Map,
@@ -6,7 +6,9 @@ import {
   History,
   Download,
   Building2,
+  LogOut,
 } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 
 const navItems = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
@@ -16,6 +18,14 @@ const navItems = [
 ];
 
 export default function AppLayout() {
+  const { user, logout } = useAuth();
+  const navigate = useNavigate();
+
+  function handleLogout() {
+    logout();
+    navigate('/login', { replace: true });
+  }
+  
   return (
     <div className="min-h-screen bg-slate-50 flex">
       {/* Sidebar */}
@@ -72,11 +82,28 @@ export default function AppLayout() {
 
       {/* Main column */}
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="bg-white border-b border-slate-200 px-6 py-4 flex items-center justify-between">
+                <header className="bg-white border-b border-slate-200 px-6 py-4 flex items-center justify-between">
           <div className="text-sm text-slate-500">Admin Console</div>
-          <div className="flex items-center gap-2 text-sm font-medium text-slate-700">
-            <span className="inline-flex h-2 w-2 rounded-full bg-emerald-500" />
-            Administrator
+          <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2">
+              <span className="inline-flex h-2 w-2 rounded-full bg-emerald-500" />
+              <div className="text-right leading-tight">
+                <div className="text-sm font-medium text-slate-800 truncate max-w-[180px]">
+                  {user?.full_name || 'Administrator'}
+                </div>
+                <div className="text-xs text-slate-500 truncate max-w-[180px]">
+                  {user?.email || ''}
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="flex items-center gap-1 px-3 py-1.5 rounded-md text-sm bg-slate-100 hover:bg-slate-200 text-slate-700"
+            >
+              <LogOut size={16} />
+              <span>Logout</span>
+            </button>
           </div>
         </header>
         <main className="flex-1 p-6">
