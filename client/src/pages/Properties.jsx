@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Search, X } from 'lucide-react';
+import { Search, X, Plus, CheckCircle } from 'lucide-react';
 import api from '../services/api';
 import StatusBadge from '../components/StatusBadge';
 import LoadingState from '../components/LoadingState';
 import ErrorState from '../components/ErrorState';
 import EmptyState from '../components/EmptyState';
+import PropertyFormModal from '../components/PropertyFormModal';
 
 const PROPERTY_TYPES = ['Vacant Lot', 'House & Lot'];
 const STATUSES = ['Available', 'Reserved', 'Sold'];
@@ -37,14 +38,17 @@ export default function Properties() {
   const [error, setError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
 
-  // Filter state (all controlled inputs)
+  // Filter state (controlled)
   const [search, setSearch] = useState('');
   const [blockName, setBlockName] = useState('');
   const [type, setType] = useState('');
   const [status, setStatus] = useState('');
 
-  // Load blocks once for the dropdown. If it fails, the dropdown stays empty
-  // but the other filters still work.
+  // Modal + feedback state (NEW in Part 20)
+  const [modalOpen, setModalOpen] = useState(false);
+  const [successMessage, setSuccessMessage] = useState('');
+
+  // Load blocks once for the dropdown.
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -60,8 +64,7 @@ export default function Properties() {
     };
   }, []);
 
-  // Reload properties whenever a filter changes. The 300 ms timeout
-  // debounces the search input so we do not fire one request per keystroke.
+  // Debounced fetch on filter change.
   useEffect(() => {
     let cancelled = false;
     const timeoutId = setTimeout(async () => {
@@ -94,6 +97,13 @@ export default function Properties() {
     };
   }, [search, blockName, type, status, reloadKey]);
 
+  // Auto-clear the success banner after 4 seconds.
+  useEffect(() => {
+    if (!successMessage) return;
+    const t = setTimeout(() => setSuccessMessage(''), 4000);
+    return () => clearTimeout(t);
+  }, [successMessage]);
+
   const hasFilters = Boolean(search || blockName || type || status);
 
   function handleClear() {
@@ -103,23 +113,55 @@ export default function Properties() {
     setStatus('');
   }
 
+  function openAddModal() {
+    setSuccessMessage('');
+    setModalOpen(true);
+  }
+
+  function handleCreateSuccess(property) {
+    setModalOpen(false);
+    setSuccessMessage(
+      property?.property_code
+        ? `Property ${property.property_code} added.`
+        : 'Property added.'
+    );
+    setReloadKey((k) => k + 1);
+  }
+
   return (
     <section className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-2xl font-semibold text-slate-900">
           Property Records
         </h1>
-        {hasFilters && (
+        <div className="flex items-center gap-2">
+          {hasFilters && (
+            <button
+              type="button"
+              onClick={handleClear}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md text-sm bg-slate-100 hover:bg-slate-200 text-slate-700"
+            >
+              <X size={14} />
+              Clear Filters
+            </button>
+          )}
           <button
             type="button"
-            onClick={handleClear}
-            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md text-sm bg-slate-100 hover:bg-slate-200 text-slate-700"
+            onClick={openAddModal}
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md text-sm font-medium bg-emerald-600 text-white hover:bg-emerald-700"
           >
-            <X size={14} />
-            Clear Filters
+            <Plus size={16} />
+            Add Property
           </button>
-        )}
+        </div>
       </div>
+
+      {successMessage && (
+        <div className="flex items-center gap-2 text-sm text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md px-3 py-2">
+          <CheckCircle size={16} />
+          {successMessage}
+        </div>
+      )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="relative">
@@ -247,6 +289,14 @@ export default function Properties() {
           </div>
         </div>
       )}
+
+      <PropertyFormModal
+        open={modalOpen}
+        mode="create"
+        blocks={blocks}
+        onClose={() => setModalOpen(false)}
+        onSuccess={handleCreateSuccess}
+      />
     </section>
   );
 }
