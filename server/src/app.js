@@ -1,7 +1,6 @@
-
- // LotWise Express API entry point.
- // Loads environment variables, configures Express and CORS,
- // exposes a database-backed health check, and starts the server.
+// LotWise Express API entry point.
+// Loads environment variables, configures Express and CORS,
+// exposes a database-backed health check, and starts the server.
 
 const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
@@ -10,22 +9,27 @@ const express = require('express');
 const cors = require('cors');
 const pool = require('./config/db');
 const authRoutes = require('./routes/authRoutes');
-const blocksRoutes = require('./routes/blocks');  
-const propertiesRoutes = require('./routes/properties'); 
-const historyRoutes = require('./routes/history');  
+const blocksRoutes = require('./routes/blocks');
+const propertiesRoutes = require('./routes/properties');
+const historyRoutes = require('./routes/history');
 const dashboardRoutes = require('./routes/dashboard');
 const { authenticateToken } = require('./middleware/authMiddleware');
 
 const app = express();
 
-// Allow the Vite dev server to call this API from the browser.
+// Allow both local Vite and your live GitHub Pages site to call this API.
+const allowedOrigins = [
+  'http://localhost:5173',
+  'https://YOUR-GITHUB-USERNAME.github.io',
+];
+
 app.use(
   cors({
-    origin: 'http://localhost:5173',
+    origin: allowedOrigins,
   })
 );
 
-// Parse JSON request bodies (needed by later CRUD routes).
+// Parse JSON request bodies.
 app.use(express.json());
 
 // Public health check
@@ -52,20 +56,12 @@ app.use('/api/auth', authRoutes);
 
 // ------------------------------------------------------------------
 // Protected admin routers. Every mount below MUST include
-// authenticateToken BEFORE the router. Add new routers in this block.
+// authenticateToken BEFORE the router.
 // ------------------------------------------------------------------
 app.use('/api/blocks', authenticateToken, blocksRoutes);
 app.use('/api/properties', authenticateToken, propertiesRoutes);
 app.use('/api/history', authenticateToken, historyRoutes);
 app.use('/api/dashboard', authenticateToken, dashboardRoutes);
-
-// Future protected routers (added in later parts) go below, same pattern:
-//   app.use('/api/properties',  authenticateToken, propertiesRoutes);
-//   app.use('/api/history',     authenticateToken, historyRoutes);
-//   app.use('/api/dashboard',   authenticateToken, dashboardRoutes);
-//
-// Keeping this order guarantees no admin route is mounted without auth.
-// ------------------------------------------------------------------
 
 const PORT = process.env.PORT || 5000;
 
