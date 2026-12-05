@@ -20,7 +20,7 @@ const app = express();
 // Allow both local Vite and your live GitHub Pages site to call this API.
 const allowedOrigins = [
   'http://localhost:5173',
-  'https://RL-Hwa.github.io',
+  'https://rl-hwa.github.io',
 ];
 
 app.use(
