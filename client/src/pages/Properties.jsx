@@ -1,5 +1,13 @@
 import { useEffect, useState } from 'react';
-import { Search, X, Plus, CheckCircle, Eye, Pencil } from 'lucide-react';
+import {
+  Search,
+  X,
+  Plus,
+  CheckCircle,
+  Eye,
+  Pencil,
+  Trash2,
+} from 'lucide-react';
 import api from '../services/api';
 import StatusBadge from '../components/StatusBadge';
 import LoadingState from '../components/LoadingState';
@@ -7,6 +15,7 @@ import ErrorState from '../components/ErrorState';
 import EmptyState from '../components/EmptyState';
 import PropertyFormModal from '../components/PropertyFormModal';
 import PropertyDetailsModal from '../components/PropertyDetailsModal';
+import ConfirmDialog from '../components/ConfirmDialog';
 
 const PROPERTY_TYPES = ['Vacant Lot', 'House & Lot'];
 const STATUSES = ['Available', 'Reserved', 'Sold'];
@@ -45,10 +54,17 @@ export default function Properties() {
   const [type, setType] = useState('');
   const [status, setStatus] = useState('');
 
-  // Modals + feedback
+  // Create / edit / details
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [editingProperty, setEditingProperty] = useState(null);
   const [detailPropertyId, setDetailPropertyId] = useState(null);
+
+  // Delete
+  const [deletingProperty, setDeletingProperty] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+
+  // Feedback
   const [successMessage, setSuccessMessage] = useState('');
 
   // Load blocks once.
@@ -67,7 +83,7 @@ export default function Properties() {
     };
   }, []);
 
-  // Debounced fetch on filter change.
+  // Debounced fetch on filter change and after mutations (reloadKey).
   useEffect(() => {
     let cancelled = false;
     const timeoutId = setTimeout(async () => {
@@ -100,7 +116,7 @@ export default function Properties() {
     };
   }, [search, blockName, type, status, reloadKey]);
 
-  // Auto-clear the success banner.
+  // Auto-clear success banner.
   useEffect(() => {
     if (!successMessage) return;
     const t = setTimeout(() => setSuccessMessage(''), 4000);
@@ -137,6 +153,48 @@ export default function Properties() {
       property?.property_code
         ? `Property ${property.property_code} updated.`
         : 'Property updated.'
+    );
+    setReloadKey((k) => k + 1);
+  }
+
+  function openDeleteConfirm(property) {
+    setSuccessMessage('');
+    setDeleteError('');
+    setDeletingProperty(property);
+  }
+
+  function closeDeleteConfirm() {
+    if (deleting) return; // ignore Cancel / X during an in-flight request
+    setDeletingProperty(null);
+    setDeleting(false);
+    setDeleteError('');
+  }
+
+  async function handleDeleteConfirm() {
+    if (!deletingProperty || deleting) return;
+    setDeleting(true);
+    setDeleteError('');
+    try {
+      await api.delete(`/properties/${deletingProperty.id}`);
+      handleDeleteSuccess(deletingProperty);
+    } catch (err) {
+      setDeleteError(
+        err.response?.data?.message ||
+          'Failed to delete property. Please try again.'
+      );
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  function handleDeleteSuccess(property) {
+    setDeletingProperty(null);
+    setDeleting(false);
+    setDeleteError('');
+    setSuccessMessage(
+      property?.property_code
+        ? `Property ${property.property_code} deleted.`
+        : 'Property deleted.'
     );
     setReloadKey((k) => k + 1);
   }
@@ -314,6 +372,15 @@ export default function Properties() {
                         >
                           <Pencil size={16} />
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => openDeleteConfirm(p)}
+                          className="p-1.5 rounded-md hover:bg-rose-50 text-rose-600"
+                          title="Delete property"
+                          aria-label={`Delete ${p.property_code}`}
+                        >
+                          <Trash2 size={16} />
+                        </button>
                       </div>
                     </td>
                   </tr>
@@ -344,6 +411,30 @@ export default function Properties() {
           setDetailPropertyId(null);
           setEditingProperty(property);
         }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deletingProperty)}
+        title="Delete property?"
+        message={
+          deletingProperty ? (
+            <>
+              You are about to delete{' '}
+              <strong className="font-semibold text-slate-900">
+                {deletingProperty.property_code}
+              </strong>
+              . The record will be removed from the inventory. This action
+              cannot be undone.
+            </>
+          ) : null
+        }
+        confirmLabel="Delete"
+        confirmLabelBusy="Deleting…"
+        variant="danger"
+        busy={deleting}
+        error={deleteError}
+        onConfirm={handleDeleteConfirm}
+        onClose={closeDeleteConfirm}
       />
     </section>
   );
